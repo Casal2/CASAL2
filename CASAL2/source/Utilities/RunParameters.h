@@ -52,6 +52,7 @@ struct RunParameters {
   string mcmc_objective_file_  = "";
   string mcmc_sample_file_     = "";
   string mpd_data_             = "";  // String to hold MPD record from estimation for the MCMC
+  string mcmc_type_            = "";  // type of the @mcmc block, so the front end loads the library that implements it
 
   // estimation configuration options
   string   minimiser_                       = "";

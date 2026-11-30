@@ -67,10 +67,11 @@ MCMC::MCMC(shared_ptr<Model> model) : model_(model) {
     ->set_default_value(0u);
   // clang-format on
 }
-#ifdef USE_AUTODIFF
+#ifdef USE_BETADIFF
 /**
- * @brief During an autodiff build we don't use MCMC,
- * so just disable all the methods with stubs
+ * @brief The betadiff build has no MCMC (only the Dummy placeholder, which
+ * replaces Validate and Execute), so disable all the methods with stubs.
+ * The adolc build compiles the real code for the gradient samplers.
  *
  */
 void MCMC::Validate() {}
@@ -82,6 +83,7 @@ void MCMC::GenerateRandomStart() {}
 void MCMC::GenerateNewCandidates() {}
 void MCMC::FillMultivariateNormal(double step_size) {}
 void MCMC::FillMultivariateT(double step_size) {}
+void MCMC::StartMultivariateNormal(double step_size) {}
 void MCMC::UpdateStepSize() {}
 void MCMC::BuildCovarianceMatrix() {}
 void MCMC::UpdateCovarianceMatrix() {}
@@ -155,7 +157,7 @@ void MCMC::Execute(shared_ptr<ThreadPool> thread_pool) {
   LOG_MEDIUM() << "mcmc type: " << type_;
 
   // for (size_t i = 0; auto e : estimates_) candidates_[i++] = e->value(); // C++20
-  for (unsigned i = 0; i < estimates_.size(); ++i) candidates_[i] = estimates_[i]->value();
+  for (unsigned i = 0; i < estimates_.size(); ++i) candidates_[i] = AS_DOUBLE(estimates_[i]->value());
 
   // Hamiltonian only uses the covariance matrix to generate a random start
   bool uses_covariance = type_ != PARAM_HAMILTONIAN || start_ > 0.0;
@@ -191,12 +193,12 @@ void MCMC::Execute(shared_ptr<ThreadPool> thread_pool) {
    */
   mcmc::ChainLink new_link{.iteration_                   = 1,
                            .mcmc_state_                  = PARAM_INITIALISATION,
-                           .score_                       = obj_function.score(),
-                           .likelihood_                  = obj_function.likelihoods(),
-                           .prior_                       = obj_function.priors(),
-                           .penalty_                     = obj_function.penalties(),
-                           .additional_priors_           = obj_function.additional_priors(),
-                           .jacobians_                   = obj_function.jacobians(),
+                           .score_                       = AS_DOUBLE(obj_function.score()),
+                           .likelihood_                  = AS_DOUBLE(obj_function.likelihoods()),
+                           .prior_                       = AS_DOUBLE(obj_function.priors()),
+                           .penalty_                     = AS_DOUBLE(obj_function.penalties()),
+                           .additional_priors_           = AS_DOUBLE(obj_function.additional_priors()),
+                           .jacobians_                   = AS_DOUBLE(obj_function.jacobians()),
                            .acceptance_rate_             = 0,
                            .acceptance_rate_since_adapt_ = 0,
                            .step_size_                   = step_size_,
@@ -286,7 +288,7 @@ void MCMC::GenerateRandomStart() {
     candidates_ = original_candidates;
     StartMultivariateNormal(start_);
     for (unsigned i = 0; i < estimates.size(); ++i) {
-      if (estimates[i]->lower_bound() > candidates_[i] || estimates[i]->upper_bound() < candidates_[i] || std::isnan(candidates_[i])) {
+      if (AS_DOUBLE(estimates[i]->lower_bound()) > candidates_[i] || AS_DOUBLE(estimates[i]->upper_bound()) < candidates_[i] || std::isnan(candidates_[i])) {
         if (find(failed_parameter_list.begin(), failed_parameter_list.end(), estimates[i]->parameter()) == failed_parameter_list.end())
           failed_parameter_list.push_back(estimates[i]->parameter());
         candidates_pass = false;
@@ -390,8 +392,11 @@ void MCMC::StartMultivariateNormal(double step_size) {
     for (unsigned i = 0; i < estimate_count_; ++i) uniforms[i] = rng.uniform();
 
     for (unsigned i = 0; i < estimate_count_; ++i) {
-      if (estimates_[i]->value() == estimates_[i]->lower_bound() || estimates_[i]->value() == estimates_[i]->upper_bound()) {
-        candidates_[i] = ((estimates_[i]->upper_bound() - estimates_[i]->lower_bound()) * uniforms[i]) + estimates_[i]->lower_bound();
+      double value = AS_DOUBLE(estimates_[i]->value());
+      double lower = AS_DOUBLE(estimates_[i]->lower_bound());
+      double upper = AS_DOUBLE(estimates_[i]->upper_bound());
+      if (value == lower || value == upper) {
+        candidates_[i] = ((upper - lower) * uniforms[i]) + lower;
       }
     }
   }
@@ -468,8 +473,8 @@ void MCMC::BuildCovarianceMatrix() {
   vector<Estimate*> estimates = model()->managers()->estimate()->GetIsEstimated();
   LOG_MEDIUM() << "upper_bound lower_bound";
   for (Estimate* estimate : estimates) {
-    difference_bounds.push_back(estimate->upper_bound() - estimate->lower_bound());
-    LOG_MEDIUM() << estimate->upper_bound() << " " << estimate->lower_bound();
+    difference_bounds.push_back(AS_DOUBLE(estimate->upper_bound()) - AS_DOUBLE(estimate->lower_bound()));
+    LOG_MEDIUM() << AS_DOUBLE(estimate->upper_bound()) << " " << AS_DOUBLE(estimate->lower_bound());
   }
 
   for (unsigned i = 0; i < covariance_matrix_.size1(); ++i) {
@@ -685,9 +690,9 @@ void MCMC::UpdateCovarianceMatrix() {
  */
 bool MCMC::WithinBounds() {
   for (unsigned i = 0; i < estimates_.size(); ++i) {
-    if (estimates_[i]->lower_bound() > candidates_[i] || estimates_[i]->upper_bound() < candidates_[i]) {
-      LOG_MEDIUM() << "Estimate outside of bounds = " << estimates_[i]->parameter() << " value = " << candidates_[i] << " u_b = " << estimates_[i]->upper_bound()
-                   << " l_b = " << estimates_[i]->lower_bound();
+    if (AS_DOUBLE(estimates_[i]->lower_bound()) > candidates_[i] || AS_DOUBLE(estimates_[i]->upper_bound()) < candidates_[i]) {
+      LOG_MEDIUM() << "Estimate outside of bounds = " << estimates_[i]->parameter() << " value = " << candidates_[i] << " u_b = " << AS_DOUBLE(estimates_[i]->upper_bound())
+                   << " l_b = " << AS_DOUBLE(estimates_[i]->lower_bound());
       return false;
     }
   }

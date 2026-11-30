@@ -114,6 +114,7 @@ int PreParseConfigFiles(niwa::utilities::RunParameters& options) {
     }
 
     options.minimiser_  = config_loader.minimiser_type();
+    options.mcmc_type_  = config_loader.mcmc_type();
     options.model_type_ = config_loader.model_type();
 
   } catch (const string& exception) {

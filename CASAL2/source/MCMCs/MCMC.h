@@ -58,11 +58,11 @@ public:
   MCMC() = delete;
   explicit MCMC(shared_ptr<Model> model);
   virtual ~MCMC() = default;
-  void Validate();
-  void Build();
+  virtual void Validate();
+  void         Build();
   void Verify(shared_ptr<Model> model) {};
   void Reset() {};
-  void Execute(shared_ptr<ThreadPool> thread_pool);
+  virtual void Execute(shared_ptr<ThreadPool> thread_pool);
 
   // accessors/mutators
   vector<mcmc::ChainLink>& chain() { return chain_; }

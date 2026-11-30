@@ -81,6 +81,8 @@ bool Loader::LoadFromDiskToMemory(GlobalConfiguration& global_config, const stri
   HandleInlineDefinitions();
   LOG_FINEST() << "Finding active minimiser type";
   FindActiveMinimiserType();
+  LOG_FINEST() << "Finding active MCMC type";
+  FindActiveMCMCType();
 
   LOG_FINEST() << "Completed loading the input configuration files from disk to memory";
   return true;
@@ -213,12 +215,6 @@ void Loader::ParseBlock(shared_ptr<Model> model, vector<FileLine>& block) {
     LOG_FATAL() << "Labels of commands must start with a number, letter, or an underscore. The first character in the label of command " << block[0].line_ << " on line "
                 << block[0].line_number_ << " in " << block[0].file_name_ << " is not valid";
   }
-
-#ifdef USE_AUTODIFF
-  // We're using auto-diff. So we want to skip loading MCMCs
-  if (block_type == PARAM_MCMC)
-    return;
-#endif
 
   /**
    * Look for the object type and partition_type
@@ -748,6 +744,38 @@ void Loader::FindActiveMinimiserType() {
       LOG_FATAL() << "Too many active minimiser definitions. Only one active minimiser is supported. Found the following active minimisers: " << list << " in file "
                   << minimisers[0].file_name_ << " from line " << minimisers[0].line_number_;
     }
+  }
+}
+
+/**
+ * @brief Find the type of the @mcmc block, so the front end can load the
+ * library that implements it (e.g. casal2_adolc for nuts).
+ *
+ * Only one @mcmc block is allowed (mcmcs::Manager enforces this), so this
+ * reads the type of the first one. A block with no type line uses the
+ * MCMC default, random_walk.
+ */
+void Loader::FindActiveMCMCType() {
+  LOG_TRACE();
+
+  mcmc_type_ = "";
+  vector<string> split_string;
+  string         mcmc_block = string("@") + PARAM_MCMC;
+
+  for (auto& block_vector : blocks_) {
+    boost::split(split_string, block_vector[0].line_, boost::is_any_of(" "));
+    if (split_string.size() == 0 || utilities::ToLowercase(split_string[0]) != mcmc_block)
+      continue;
+
+    mcmc_type_ = PARAM_RANDOMWALK;
+    for (auto& file_line : block_vector) {
+      if (file_line.line_.substr(0, 4) != PARAM_TYPE)
+        continue;
+      boost::split(split_string, file_line.line_, boost::is_any_of(" "));
+      if (split_string.size() == 2 && split_string[0] == PARAM_TYPE)
+        mcmc_type_ = utilities::ToLowercase(split_string[1]);
+    }
+    return;
   }
 }
 

@@ -10,8 +10,10 @@
  */
 
 // headers
+#include <algorithm>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #ifdef __MINGW32__
 #include <windows.h>
@@ -27,6 +29,7 @@
 using std::cout;
 using std::endl;
 using std::string;
+using std::vector;
 
 #ifdef __MINGW32__
 typedef int(__cdecl* RUNTESTSPROC)(int, char**);
@@ -83,6 +86,9 @@ void RunBasic(int argc, char* argv[], niwa::utilities::RunParameters& options);
 void RunEstimation(int argc, char* argv[], niwa::utilities::RunParameters& options);
 void RunProfiling(int argc, char* argv[], niwa::utilities::RunParameters& options);
 void RunMCMC(int argc, char* argv[], niwa::utilities::RunParameters& options);
+void RunWithLibrary(const string& library_name, int argc, char* argv[], niwa::utilities::RunParameters& options);
+string MinimiserLibrary(const niwa::utilities::RunParameters& options);
+bool   IsGradientSampler(const string& mcmc_type);
 void RunUnitTests(int argc, char* argv[], niwa::utilities::RunParameters& options);
 
 // Local Variables
@@ -251,52 +257,58 @@ void RunBasic(int argc, char* argv[], niwa::utilities::RunParameters& options) {
 }
 
 /**
- * Do An estimation run of our model
+ * Load a Casal2 library and call its Run method
  */
-void RunEstimation(int argc, char* argv[], niwa::utilities::RunParameters& options) {
-  string library_name = release_lib;
-  // if (options.minimiser_ == "cppad")
-  // library_name = cppad_lib;
-  if (options.minimiser_ == "adolc")
-    library_name = adolc_lib;
-  else if (options.minimiser_ == "betadiff")
-    library_name = betadiff_lib;
-
-  auto minimiser_library = LoadSharedLibrary(library_name);
-  if (minimiser_library == nullptr) {
+void RunWithLibrary(const string& library_name, int argc, char* argv[], niwa::utilities::RunParameters& options) {
+  auto library = LoadSharedLibrary(library_name);
+  if (library == nullptr) {
     cout << "[FATAL_ERROR] Failed to load Casal2 Library: " << library_name << endl;
     return_code_ = -1;
     return;
   }
 
-  auto proc    = (RUNPROC)LoadLibraryFunction(minimiser_library, "Run");
+  auto proc = (RUNPROC)LoadLibraryFunction(library, "Run");
+  if (proc == nullptr) {
+    cout << "[FATAL_ERROR] Failed to get the Run method address from " << library_name << endl;
+    return_code_ = -1;
+    return;
+  }
   return_code_ = (proc)(argc, argv, options);
-  //CloseLibrary(minimiser_library);
+  // CloseLibrary(library);
 }
 
+/**
+ * The library that implements the active minimiser
+ */
+string MinimiserLibrary(const niwa::utilities::RunParameters& options) {
+  if (options.minimiser_ == "adolc")
+    return adolc_lib;
+  if (options.minimiser_ == "betadiff")
+    return betadiff_lib;
+  return release_lib;
+}
+
+/**
+ * MCMC types that need gradients from the auto-differentiation library.
+ * A new gradient sampler adds its type here.
+ */
+bool IsGradientSampler(const string& mcmc_type) {
+  static const vector<string> gradient_samplers = {"nuts"};
+  return std::find(gradient_samplers.begin(), gradient_samplers.end(), mcmc_type) != gradient_samplers.end();
+}
+
+/**
+ * Do An estimation run of our model
+ */
+void RunEstimation(int argc, char* argv[], niwa::utilities::RunParameters& options) {
+  RunWithLibrary(MinimiserLibrary(options), argc, argv, options);
+}
 
 /**
  * Do An Profile run of our model
  */
 void RunProfiling(int argc, char* argv[], niwa::utilities::RunParameters& options) {
-  string library_name = release_lib;
-  // if (options.minimiser_ == "cppad")
-  // library_name = cppad_lib;
-  if (options.minimiser_ == "adolc")
-    library_name = adolc_lib;
-  else if (options.minimiser_ == "betadiff")
-    library_name = betadiff_lib;
-
-  auto minimiser_library = LoadSharedLibrary(library_name);
-  if (minimiser_library == nullptr) {
-    cout << "[FATAL_ERROR] Failed to load Casal2 Library: " << library_name << endl;
-    return_code_ = -1;
-    return;
-  }
-
-  auto proc    = (RUNPROC)LoadLibraryFunction(minimiser_library, "Run");
-  return_code_ = (proc)(argc, argv, options);
-  //CloseLibrary(minimiser_library);
+  RunWithLibrary(MinimiserLibrary(options), argc, argv, options);
 }
 
 /**
@@ -305,8 +317,8 @@ void RunProfiling(int argc, char* argv[], niwa::utilities::RunParameters& option
  * This is different than the standalone executable. The standalone
  * executable will handle the minimisation itself. With the front end application
  * we want to handle it so we can load specific DLLs/SOs with different autodiff
- * minimisers, then swap back to the release.dll/.so for MCMC so it's not hideously
- * slow.
+ * minimisers, then swap to the library the MCMC type needs: release for the
+ * classic samplers (so they're not hideously slow), adolc for gradient samplers.
  */
 void RunMCMC(int argc, char* argv[], niwa::utilities::RunParameters& options) {
   bool printed_header = false;
@@ -327,7 +339,16 @@ void RunMCMC(int argc, char* argv[], niwa::utilities::RunParameters& options) {
   options.print_std_report_footer_ = true;             // Do the time calculation and print that
   options.estimate_before_mcmc_    = false;            // Stop the model from re-estimating
   options.run_mode_                = RunMode::kMCMC;
-  RunBasic(argc, argv, options);
+
+  /**
+   * Gradient samplers (e.g. nuts) need the auto-differentiation library. The
+   * MPD passed from the estimation is plain text, so any minimiser's library
+   * can produce it. Every other MCMC type samples in the release library.
+   */
+  if (IsGradientSampler(options.mcmc_type_))
+    RunWithLibrary(adolc_lib, argc, argv, options);
+  else
+    RunBasic(argc, argv, options);
 }
 
 /**

@@ -489,6 +489,65 @@ inline double scale_tan_derivative(double value, double min, double max) {
 }
 
 /**
+ * @brief Logit bound transform used by the gradient MCMC samplers
+ *
+ * Maps a bounded value x in (lower, upper) to an unbounded y, with
+ * x = lower + (upper - lower) * s(y) and s(y) = 1 / (1 + exp(-y)).
+ *
+ * These are templates so the same code runs on double (the sampler) and on
+ * Double (recorded on the AD tape by the model target). Each branch is chosen
+ * on the sign of y only, so both sides are smooth and overflow-free.
+ *
+ * @param value natural-space value x, strictly inside the bounds
+ * @param lower lower bound
+ * @param upper upper bound
+ * @return y = log(x - lower) - log(upper - x)
+ */
+template <typename T>
+inline T scale_logit(const T& value, const T& lower, const T& upper) {
+  using std::log;
+  return log(value - lower) - log(upper - value);
+}
+
+/**
+ * @brief Inverse of scale_logit. y -> lower + (upper - lower) * s(y)
+ */
+template <typename T>
+inline T unscale_logit(const T& y, const T& lower, const T& upper) {
+  using std::exp;
+  T s;
+  if (y >= 0.0) {
+    s = 1.0 / (1.0 + exp(-y));
+  } else {
+    T e = exp(y);
+    s   = e / (1.0 + e);
+  }
+  return lower + (upper - lower) * s;
+}
+
+/**
+ * @brief log |dx/dy| of unscale_logit:
+ * log(upper - lower) + log s(y) + log(1 - s(y)) = log(upper - lower) - |y| - 2 log(1 + exp(-|y|))
+ */
+template <typename T>
+inline T logit_log_jacobian(const T& y, const T& lower, const T& upper) {
+  using std::exp;
+  using std::log;
+  if (y >= 0.0)
+    return log(upper - lower) - y - 2.0 * log(1.0 + exp(-y));
+  return log(upper - lower) + y - 2.0 * log(1.0 + exp(y));
+}
+
+/**
+ * @brief dx/dy of unscale_logit, (upper - lower) * s(y) * (1 - s(y)). Used to map
+ * a natural-space covariance into the sampler's unbounded space
+ */
+inline double unscale_logit_derivative(double y, double lower, double upper) {
+  double e = std::exp(-std::fabs(y));
+  return (upper - lower) * e / ((1.0 + e) * (1.0 + e));
+}
+
+/**
  * @brief Complementary error function that is safe for every Double type
  *
  * W. J. Cody's rational Chebyshev approximations (Netlib specfun CALERF,

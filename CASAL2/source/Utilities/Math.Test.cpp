@@ -227,5 +227,59 @@ TEST(Math, NormalCdf_MatchesBoost) {
   }
 }
 
+/**
+ * The logit bound transform used by the gradient MCMC: round trip, the Jacobian
+ * against central differences, and stability far from zero
+ */
+TEST(Math, Logit_RoundTrip) {
+  vector<std::pair<double, double>> bounds    = {{0.0, 1.0}, {-5.0, 20.0}, {1000.0, 250000.0}, {0.01, 0.5}};
+  vector<double>                    fractions = {1e-6, 0.01, 0.2, 0.5, 0.73, 0.99, 1.0 - 1e-6};
+  for (auto [lower, upper] : bounds) {
+    for (double f : fractions) {
+      double x = lower + f * (upper - lower);
+      double y = scale_logit(x, lower, upper);
+      EXPECT_NEAR(x, unscale_logit(y, lower, upper), 1e-9 * (upper - lower)) << "x=" << x;
+    }
+  }
+  EXPECT_DOUBLE_EQ(0.5, unscale_logit(0.0, 0.0, 1.0));
+  EXPECT_DOUBLE_EQ(0.0, scale_logit(7.5, 5.0, 10.0));
+}
+
+TEST(Math, Logit_DerivativeAndJacobian_MatchFiniteDifference) {
+  vector<std::pair<double, double>> bounds = {{0.0, 1.0}, {-5.0, 20.0}, {1000.0, 250000.0}};
+  vector<double>                    ys     = {-20.0, -3.0, -0.4, 0.0, 0.4, 3.0, 20.0};
+  for (auto [lower, upper] : bounds) {
+    for (double y : ys) {
+      double h   = 1e-5;
+      double dxy = unscale_logit_derivative(y, lower, upper);
+      // Near a bound x - lower or upper - x cancels in a difference of x, so check dx/dy by
+      // differences only away from the bounds. log|dx/dy| below covers every y
+      if (std::fabs(y) <= 3.0) {
+        double fd_dxy = (unscale_logit(y + h, lower, upper) - unscale_logit(y - h, lower, upper)) / (2.0 * h);
+        EXPECT_NEAR(fd_dxy, dxy, 1e-6 * std::fabs(dxy)) << "y=" << y;
+      }
+      EXPECT_NEAR(std::log(dxy), logit_log_jacobian(y, lower, upper), 1e-10) << "y=" << y;
+
+      double fd_jac = (logit_log_jacobian(y + h, lower, upper) - logit_log_jacobian(y - h, lower, upper)) / (2.0 * h);
+      // d/dy log|dx/dy| = 1 - 2 s(y)
+      EXPECT_NEAR(1.0 - 2.0 / (1.0 + std::exp(-y)), fd_jac, 1e-7) << "y=" << y;
+    }
+  }
+}
+
+TEST(Math, Logit_StableAtLargeMagnitude) {
+  for (double y : {-700.0, -36.0, -30.0, 30.0, 36.0, 700.0}) {
+    double x   = unscale_logit(y, 0.0, 1.0);
+    double jac = logit_log_jacobian(y, 0.0, 1.0);
+    EXPECT_TRUE(std::isfinite(x)) << "y=" << y;
+    EXPECT_TRUE(std::isfinite(jac)) << "y=" << y;
+    EXPECT_GE(x, 0.0);
+    EXPECT_LE(x, 1.0);
+    // log|dx/dy| -> -|y| for large |y|
+    EXPECT_NEAR(-std::fabs(y), jac, 1e-12 * std::fabs(y) + 1e-12) << "y=" << y;
+  }
+  EXPECT_NEAR(-30.0, scale_logit(unscale_logit(-30.0, 0.0, 1.0), 0.0, 1.0), 1e-6);
+}
+
 }  // namespace niwa::utilities::math
 #endif

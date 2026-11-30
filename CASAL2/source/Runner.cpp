@@ -209,6 +209,15 @@ int Runner::GoWithRunMode(RunMode::Type run_mode) {
   config_loader_.Build(model_list);
   model_list.clear();  // so we don't re-parse configuration file into it
   unsigned thread_count = master_model_->threads();
+#ifdef USE_ADOLC
+  // Every model copy would record on the one shared ADOL-C tape store, so a
+  // gradient MCMC runs on a single model
+  if (run_mode == RunMode::kMCMC && thread_count > 1) {
+    LOG_WARNING() << "The MCMC in the adolc library runs on one thread. The " << PARAM_THREADS << " value of " << thread_count << " in @" << PARAM_MODEL
+                  << " will be ignored";
+    thread_count = 1;
+  }
+#endif
 
   /**
    * Now we spawn our threads and populate the models

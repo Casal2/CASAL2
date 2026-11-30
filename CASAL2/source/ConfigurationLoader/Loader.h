@@ -74,6 +74,7 @@ public:
   vector<vector<FileLine>>& blocks() { return blocks_; }
   string                    model_type() const { return model_type_; }
   string                    minimiser_type() const { return minimiser_type_; }
+  string                    mcmc_type() const { return mcmc_type_; }
 
 protected:
   // Methods
@@ -82,6 +83,7 @@ protected:
   void ParseBlock(shared_ptr<Model> model, vector<FileLine>& block);
   // void HandleInlineDefinitions(shared_ptr<Model> model, FileLine& file_line, const string& parent_label);
   void FindActiveMinimiserType();
+  void FindActiveMCMCType();
 
   // Members
   vector<FileLine>          file_lines_;
@@ -90,6 +92,7 @@ protected:
   map<string, unsigned>     inline_count_;
   string                    model_type_     = "";
   string                    minimiser_type_ = "";
+  string                    mcmc_type_      = "";
 };
 
 } /* namespace configuration */
