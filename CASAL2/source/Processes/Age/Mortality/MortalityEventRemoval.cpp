@@ -9,6 +9,7 @@
 
 // Headers
 #include "MortalityEventRemoval.h"
+#include "../../../Model/Model.h"
 
 #include "Utilities/Map.h"
 
@@ -102,7 +103,8 @@ void MortalityEventRemoval::DoExecute() {
   // "should never happen" path); mortality_event_biomass did not. Unified since the path is
   // unreachable either way -- see docs/duplicated-process-classes.md Group C plan.
   if (exploitation < 0.0) {
-    LOG_CODE_ERROR() << "exploitation < 0.0 for process " << label_;
+    if (!model()->FlagInvalidEvaluation("the exploitation rate was negative in process " + label_))
+      LOG_CODE_ERROR() << "exploitation < 0.0 for process " << label_;
     exploitation = 0.0;
   }
   LOG_FINEST() << "year: " << current_year << "; exploitation: " << AS_DOUBLE(exploitation);

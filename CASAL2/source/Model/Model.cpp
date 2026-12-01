@@ -472,10 +472,34 @@ void Model::Verify() {
  */
 void Model::Reset() {
   LOG_TRACE();
+  clear_invalid_evaluation();
 
   partition_->Reset();
   categories_->Reset();
   managers_->Reset();
+}
+
+/**
+ * Flag the current model evaluation as invalid, for a parameter-dependent
+ * error found during an iteration (e.g. a negative partition).
+ *
+ * Only a gradient-based MCMC tolerates invalid evaluations. It rejects the
+ * trial point instead of stopping the run. The caller must then continue with a
+ * safe value so the iteration completes: stopping part-way through a year would
+ * leave time-varying and transformed values unrestored.
+ *
+ * @param reason A short description of the error
+ * @return true if the evaluation was flagged (the caller continues). false if
+ * invalid evaluations are not tolerated, when the caller reports its error as before
+ */
+bool Model::FlagInvalidEvaluation(const string& reason) {
+  if (!tolerate_invalid_evaluations_)
+    return false;
+  if (!evaluation_invalid_) {
+    evaluation_invalid_        = true;
+    invalid_evaluation_reason_ = reason;
+  }
+  return true;
 }
 
 /**

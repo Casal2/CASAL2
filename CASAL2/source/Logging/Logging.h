@@ -18,6 +18,7 @@
 // headers
 #include <iostream>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,42 @@ namespace niwa {
 using std::cerr;
 using std::cout;
 using std::endl;
+
+/**
+ * @brief Decides which warnings to keep while repeated warnings are suppressed.
+ *
+ * A model run many thousands of times (e.g. by a gradient-based MCMC) can
+ * raise the same warning on every run. Messages often include values, so
+ * warnings are matched by their source location (file and line). The first
+ * warning from each location is kept. After max_locations distinct locations,
+ * no more are kept. Everything not kept is counted.
+ */
+class RepeatedWarningFilter {
+public:
+  explicit RepeatedWarningFilter(unsigned max_locations = 100) : max_locations_(max_locations) {}
+  /**
+   * @return true if the warning from this location should be kept
+   */
+  bool Accept(const std::string& file, unsigned line) {
+    std::string key = file + ":" + std::to_string(line);
+    if (locations_.count(key) == 0 && locations_.size() < max_locations_) {
+      locations_.insert(key);
+      return true;
+    }
+    ++suppressed_;
+    return false;
+  }
+  void Clear() {
+    locations_.clear();
+    suppressed_ = 0;
+  }
+  unsigned suppressed() const { return suppressed_; }
+
+private:
+  unsigned              max_locations_;
+  std::set<std::string> locations_;
+  unsigned              suppressed_ = 0;
+};
 
 /**
  * Class definition
@@ -45,6 +82,12 @@ public:
   void            FlushVerifies();
   void            FlushInfo();
   void            FlushImportant();
+  /**
+   * @brief While on, keep only the first warning from each source location (see RepeatedWarningFilter).
+   * Turning it on resets the filter
+   */
+  void            set_suppress_repeated_warnings(bool value);
+  unsigned        suppressed_warnings() const { return suppressed_warnings_; }
 
   // accessors
   std::vector<std::string>& info() { return info_; }
@@ -67,6 +110,9 @@ private:
   std::vector<std::string> warnings_;
   std::vector<std::string> verifies_;
   std::vector<std::string> errors_;
+  bool                     suppress_repeated_warnings_ = false;
+  RepeatedWarningFilter    warning_filter_;
+  unsigned                 suppressed_warnings_ = 0;
 };
 
 } /* namespace niwa */

@@ -153,7 +153,10 @@ void BiomassIndex::Execute() {
   utilities::RandomNumberGenerator& rng = utilities::RandomNumberGenerator::Instance();
 
   double rng_value = 0;
-  if (distribution_ == PARAM_LOGNORMAL) {
+  if (model()->gradient_sampling()) {
+    // A gradient-based MCMC needs a deterministic density, so no random draw is made while it samples
+    rng_value = 1.0 + bias_;
+  } else if (distribution_ == PARAM_LOGNORMAL) {
     rng_value = rng.lognormal(1.0, cv_) * (1.0 + bias_);
   } else if (distribution_ == PARAM_NORMAL) {
     rng_value = rng.normal(1.0, cv_) * (1.0 + bias_);

@@ -12,6 +12,7 @@
 
 // headers
 #include "Tagging.h"
+#include "../../Model/Model.h"
 
 #include <boost/algorithm/string/join.hpp>
 #include <boost/algorithm/string/replace.hpp>
@@ -421,7 +422,9 @@ void Tagging::DoExecute() {
         (*from_iter)->data_[min_age_offset_ + age_ndx] -= amount;
         (*to_iter)->data_[min_age_offset_ + age_ndx] += amount;
 
-        if ((*from_iter)->data_[min_age_offset_ + age_ndx] < 0.0)
+        if ((*from_iter)->data_[min_age_offset_ + age_ndx] < 0.0 && model()->FlagInvalidEvaluation("tagging caused a negative partition in process " + label_))
+          (*from_iter)->data_[min_age_offset_ + age_ndx] = 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+        else if ((*from_iter)->data_[min_age_offset_ + age_ndx] < 0.0)
           LOG_CODE_ERROR() << "The process tag_by_age (with label " << label_ << ") caused a negative partition " << (*from_iter)->name_ << " "
                            << " age = " << age_ndx + (*from_iter)->min_age_ << " numbers at age = " << (*from_iter)->data_[min_age_offset_ + age_ndx]
                            << " tagged fish = " << amount;

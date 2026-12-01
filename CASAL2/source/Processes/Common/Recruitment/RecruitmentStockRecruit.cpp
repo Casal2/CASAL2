@@ -10,6 +10,7 @@
 
 // headers
 #include "RecruitmentStockRecruit.h"
+#include "../../../Model/Model.h"
 
 #include <limits>
 
@@ -303,8 +304,11 @@ void RecruitmentStockRecruit::ScalePartition() {
 
   // Look at initialisation phase
   Double SSB = derived_quantity_->GetLastValueFromInitialisation(phase_b0_);
-  if (SSB <= 0.0)
-    LOG_FATAL() << "SSB from initialisation was '" << SSB << "' which is invalid. Try doing a run with '--loglevel trace' to determine the error";
+  if (SSB <= 0.0) {
+    if (!model()->FlagInvalidEvaluation("SSB from initialisation was not positive in process " + label_))
+      LOG_FATAL() << "SSB from initialisation was '" << SSB << "' which is invalid. Try doing a run with '--loglevel trace' to determine the error";
+    SSB = 1.0;  // the evaluation is invalid; a safe value lets the iteration complete
+  }
   LOG_FINEST() << "Last SSB value = " << SSB << " init ssb = " << alternative_ssb;
   Double scalar = b0_ / SSB;
   LOG_FINEST() << "Scalar = " << scalar << " B0 = " << b0_;

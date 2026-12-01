@@ -15,6 +15,7 @@
 
 // headers
 #include "RecruitmentBevertonHolt.h"
+#include "../../../Model/Model.h"
 
 #include <limits>
 #include <numeric>
@@ -240,6 +241,13 @@ void RecruitmentBevertonHolt::DoReset() {
   // Length-specific: calculate initial length distribution
   if (process_profile_ == ProcessProfile::kLength) {
     for (unsigned i = 0; i < category_labels_.size(); i++) {
+      Double stdev = initial_mean_length_[i] * initial_length_cv_[i];
+      if (!(stdev > 0.0) && model()->FlagInvalidEvaluation("the initial length distribution has no spread in process " + label_)) {
+        // the evaluation is invalid; a safe value lets the iteration complete
+        initial_length_distribution_[i].assign(model()->length_bins().size() - (model()->length_plus() ? 0 : 1), 0.0);
+        initial_length_distribution_[i][0] = 1.0;
+        continue;
+      }
       initial_length_distribution_[i] = utilities::math::distribution(model()->length_bins(), model()->length_plus(), Distribution::kNormal, initial_mean_length_[i],
                                                                       initial_mean_length_[i] * initial_length_cv_[i]);
       Double sum_temp                 = utilities::math::Sum(initial_length_distribution_[i]);

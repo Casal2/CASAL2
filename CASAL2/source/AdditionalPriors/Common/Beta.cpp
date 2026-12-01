@@ -85,7 +85,9 @@ void Beta::DoBuild() {
 Double Beta::GetScore() {
   Double value = (*addressable_);
   if (b_ < value || a_ > value) {
-    LOG_FATAL_P(PARAM_B) << "parameter B cannot be less than the target parameter (" << value << "), and parameter A cannot be greater than the target parameter";
+    if (!model()->FlagInvalidEvaluation("the target parameter of the additional prior " + label_ + " was outside its range A to B"))
+      LOG_FATAL_P(PARAM_B) << "parameter B cannot be less than the target parameter (" << value << "), and parameter A cannot be greater than the target parameter";
+    return 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
   }
 
   Double score_ = 0.0;

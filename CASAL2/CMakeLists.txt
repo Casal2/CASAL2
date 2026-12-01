@@ -142,9 +142,17 @@ MESSAGE("-- Auto-Diff Libraries: ${specialLibraries}")
 # This snippet of code will find all of our source and test files
 # and auto-populate variables with them for the build
 FILE(GLOB_RECURSE sourceFiles ${PROJECT_HOME_DIRECTORY}/source/*.cpp)
-IF (NOT TESTMODE EQUAL 1)
-	FILE(GLOB_RECURSE testFiles ${PROJECT_HOME_DIRECTORY}/source/*.Test.cpp)
+FILE(GLOB_RECURSE testFiles ${PROJECT_HOME_DIRECTORY}/source/*.Test.cpp)
+FILE(GLOB_RECURSE adTestFiles ${PROJECT_HOME_DIRECTORY}/source/*.ADTest.cpp)
+# *.Test.cpp are the unit tests (Double is double). *.ADTest.cpp are the auto-diff unit tests,
+# built only with TESTMODE and ADOLC ('doBuild test adolc'), where Double is adouble and the
+# *.Test.cpp files would not compile
+IF (TESTMODE EQUAL 1 AND ADOLC EQUAL 1)
 	list(REMOVE_ITEM sourceFiles ${testFiles})
+ELSEIF (TESTMODE EQUAL 1)
+	list(REMOVE_ITEM sourceFiles ${adTestFiles})
+ELSE ()
+	list(REMOVE_ITEM sourceFiles ${testFiles} ${adTestFiles})
 ENDIF ()
 
 # Get a list of our third party libraries

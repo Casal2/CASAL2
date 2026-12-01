@@ -13,15 +13,27 @@
 // headers
 #include "GradientMCMC.h"
 
+#include <chrono>
+#include <limits>
 #include <cmath>
+#include <sstream>
 
+#include "../../DerivedQuantities/Age/BiomassIndex.h"
+#include "../../DerivedQuantities/Manager.h"
 #include "../../Estimates/Manager.h"
 #include "../../GlobalConfiguration/GlobalConfiguration.h"
+#include "../../Logging/Logging.h"
 #include "../../Model/Managers.h"
 #include "../../Model/Model.h"
 #include "../../Reports/Manager.h"
+#include "../../TimeVarying/Common/RandomDraw.h"
+#include "../../TimeVarying/Common/RandomWalk.h"
+#include "../../TimeVarying/Manager.h"
 #include "../../Utilities/Math.h"
 #include "../../Utilities/RandomNumberGenerator.h"
+#include "AdolcGradientEngine.h"
+#include "FiniteDifferenceEngine.h"
+#include "ModelTargetDensity.h"
 #include "RandomSource.h"
 #include "Sampler.h"
 #include "StepSizeHeuristic.h"
@@ -33,11 +45,41 @@ namespace math = niwa::utilities::math;
 using gradient::Matrix;
 using gradient::Vector;
 
+using gradient::kMaxUnboundedValue;
+
 namespace {
 /**
- * |y| above this is within about 1e-16 (relative to the range) of a bound
+ * The excursion used by the determinism check, and the largest |y| it may reach
  */
-constexpr double kMaxUnboundedValue = 36.0;
+constexpr double kExcursion        = 1.0;
+constexpr double kMaxExcursionValue = 30.0;
+/**
+ * A gradient element is flagged when |ad - fd| / max(1, |ad|) is above this
+ */
+constexpr double kGradientTolerance = 1e-4;
+
+/**
+ * @brief While a gradient sampler runs, the model tolerates invalid evaluations,
+ * makes no random draws, and repeated warnings are suppressed. Restored on
+ * destruction, including when a unit test's fatal error unwinds
+ */
+class SamplingScope {
+public:
+  explicit SamplingScope(shared_ptr<Model> model) : model_(model) {
+    model_->set_tolerate_invalid_evaluations(true);
+    model_->set_gradient_sampling(true);
+    Logging::Instance().set_suppress_repeated_warnings(true);
+  }
+  ~SamplingScope() {
+    model_->set_tolerate_invalid_evaluations(false);
+    model_->set_gradient_sampling(false);
+    model_->clear_invalid_evaluation();
+    Logging::Instance().set_suppress_repeated_warnings(false);
+  }
+
+private:
+  shared_ptr<Model> model_;
+};
 }  // namespace
 
 #ifdef TESTMODE
@@ -103,17 +145,130 @@ void GradientMCMC::DoBuild() {
 
   if (free_indices_.empty())
     LOG_FATAL() << "The MCMC of type " << type_ << " has no estimates to sample. They are all " << PARAM_MCMC_FIXED;
+
+  /**
+   * The density must be deterministic: the sampler's reversibility depends on it.
+   * These time-varying types draw random numbers on every model run
+   */
+  for (TimeVarying* time_varying : model()->managers()->time_varying()->objects()) {
+    if (dynamic_cast<timevarying::RandomDraw*>(time_varying) || dynamic_cast<timevarying::RandomWalk*>(time_varying))
+      LOG_ERROR() << "The @time_varying block " << time_varying->label() << " draws random values on every model run, so the MCMC of type " << type_
+                  << " cannot sample this model. The types " << PARAM_RANDOMDRAW << " and " << PARAM_RANDOMWALK << " are not supported with it";
+  }
+  for (DerivedQuantity* derived_quantity : model()->managers()->derived_quantity()->objects()) {
+    auto biomass_index = dynamic_cast<derivedquantities::age::BiomassIndex*>(derived_quantity);
+    if (biomass_index && biomass_index->distribution() != PARAM_NONE)
+      LOG_INFO() << "The derived quantity " << derived_quantity->label() << " makes no random draw while the MCMC of type " << type_ << " samples (its "
+                 << PARAM_DISTRIBUTION << " is treated as " << PARAM_NONE << ")";
+  }
 }
 
 /**
- * @brief The density to sample. The model target is added in Phase 4 of the NUTS plan
+ * @brief The density to sample: the model, in the unbounded space of the free estimates
  */
 std::unique_ptr<gradient::TargetDensity> GradientMCMC::CreateTargetDensity() {
 #ifdef TESTMODE
   if (test_target_factory_)
     return test_target_factory_(*this);
 #endif
-  return nullptr;
+  return CreateModelTargetDensity();
+}
+
+/**
+ * @brief The model target density, with ADOL-C gradients (or finite differences in the unit tests)
+ */
+std::unique_ptr<gradient::TargetDensity> GradientMCMC::CreateModelTargetDensity() {
+  std::unique_ptr<gradient::GradientEngine> engine;
+#ifdef USE_ADOLC
+  engine = std::make_unique<gradient::AdolcGradientEngine>();
+#elif defined(TESTMODE)
+  engine = std::make_unique<gradient::FiniteDifferenceEngine>();
+#endif
+  if (!engine)
+    return nullptr;
+
+  return std::make_unique<gradient::ModelTargetDensity>(model(), estimates_, free_indices_, lower_bounds_, upper_bounds_, start_values_, std::move(engine));
+}
+
+/**
+ * @brief Start-of-chain checks of the target
+ *
+ * 1. Determinism. log p and its gradient at y0 must be identical before and
+ *    after an evaluation somewhere else. This catches random draws and any
+ *    state carried from one model run to the next, which would bias the chain
+ *    without any other sign.
+ * 2. Gradient. Each element is compared with a central difference of log p.
+ *    A disagreement usually means a derivative is lost in the model code (a
+ *    value converted to double), or a kink at y0.
+ */
+void GradientMCMC::CheckTarget(gradient::TargetDensity& target, const Vector& y0) {
+  auto start = std::chrono::steady_clock::now();
+  auto label = [&](unsigned k) { return estimates_[free_indices_[k]]->parameter(); };
+
+  gradient::Evaluation first = target.Evaluate(y0);
+  if (first.status_ != gradient::EvalStatus::kValid || !std::isfinite(first.log_density_) || first.gradient_.size() != y0.size()) {
+    string reason = model()->invalid_evaluation_reason();
+    LOG_FATAL() << "The MCMC of type " << type_ << " could not evaluate the objective function and its gradient at the start point"
+                << (reason.empty() ? string("") : ": " + reason);
+  }
+
+  Vector excursion = y0;
+  for (double& value : excursion) value = std::fmin(kMaxExcursionValue, std::fmax(-kMaxExcursionValue, value + kExcursion));
+  target.Evaluate(excursion);
+
+  gradient::Evaluation second = target.Evaluate(y0);
+  bool                 same   = second.status_ == first.status_ && second.log_density_ == first.log_density_ && second.gradient_.size() == first.gradient_.size();
+  string               differs;
+  if (!same) {
+    differs = "the objective function (" + std::to_string(first.log_density_) + " then " + std::to_string(second.log_density_) + ")";
+  } else {
+    for (unsigned k = 0; k < first.gradient_.size(); ++k) {
+      if (first.gradient_[k] != second.gradient_[k]) {
+        differs = "the gradient for " + label(k);
+        break;
+      }
+    }
+  }
+  if (!differs.empty())
+    LOG_FATAL() << "The MCMC of type " << type_ << " requires the objective function to be the same every time it is evaluated at the same point. At the start point, "
+                << differs << " changed after the model was run at another point. Likely causes are random draws during the model run (e.g. projections or "
+                << "random time-varying parameters) or values carried from one model run to the next";
+
+  gradient_check_flags_ = 0;
+  for (unsigned k = 0; k < y0.size(); ++k) {
+    double ad         = first.gradient_[k];
+    double best_error = std::numeric_limits<double>::infinity();
+    double best_fd    = std::nan("");
+    for (double relative_step : {1e-4, 1e-6}) {
+      double h     = relative_step * std::fmax(1.0, std::fabs(y0[k]));
+      Vector point = y0;
+      point[k]     = y0[k] + h;
+      auto plus    = target.Evaluate(point);
+      point[k]     = y0[k] - h;
+      auto minus   = target.Evaluate(point);
+      if (plus.status_ != gradient::EvalStatus::kValid || minus.status_ != gradient::EvalStatus::kValid)
+        continue;
+      double fd    = (plus.log_density_ - minus.log_density_) / (2.0 * h);
+      double error = std::fabs(ad - fd) / std::fmax(1.0, std::fabs(ad));
+      if (error < best_error) {
+        best_error = error;
+        best_fd    = fd;
+      }
+    }
+    if (!(best_error <= kGradientTolerance)) {
+      ++gradient_check_flags_;
+      LOG_WARNING() << "The MCMC of type " << type_ << " gradient check: the derivative for " << label(k) << " is " << ad
+                    << ", but a finite difference gives " << best_fd << ". The derivative may be lost in the model code, or the objective function may have a kink "
+                    << "or discontinuity at the start point. Sampling will be less efficient for this parameter";
+    }
+  }
+
+  // Leave the model at y0
+  target.Evaluate(y0);
+
+  double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  LOG_INFO() << "MCMC " << type_ << " start-of-chain checks passed: the objective function is deterministic. The gradient check flagged " << gradient_check_flags_ << " of "
+             << y0.size() << " parameters (" << seconds << " seconds)";
 }
 
 /**
@@ -198,11 +353,17 @@ void GradientMCMC::Execute(shared_ptr<ThreadPool> thread_pool) {
 
   Vector y0 = ToUnbounded(start_values_);
 
+  SamplingScope sampling_scope(model());
+
   std::unique_ptr<gradient::TargetDensity> target = CreateTargetDensity();
   if (!target)
-    LOG_FATAL() << "The model target density for the MCMC of type " << type_ << " is not yet implemented in this version of Casal2";
+    LOG_CODE_ERROR() << "No target density is available for the MCMC of type " << type_ << " in this build";
   if (target->dimension() != free_indices_.size())
     LOG_CODE_ERROR() << "The target dimension (" << target->dimension() << ") does not match the number of free estimates (" << free_indices_.size() << ")";
+  auto* model_target = dynamic_cast<gradient::ModelTargetDensity*>(target.get());
+
+  if (check_gradient_)
+    CheckTarget(*target, y0);
 
   std::unique_ptr<gradient::Transition> transition = CreateTransition();
 
@@ -230,8 +391,11 @@ void GradientMCMC::Execute(shared_ptr<ThreadPool> thread_pool) {
     }
   }
 
-  if (!sampler.Initialise(y0))
-    LOG_FATAL() << "The MCMC of type " << type_ << " could not evaluate the target density at its start point";
+  if (!sampler.Initialise(y0)) {
+    string reason = model_target ? model_target->last_invalid_reason() : "";
+    LOG_FATAL() << "The MCMC of type " << type_ << " could not evaluate the objective function and its gradient at the start point"
+                << (reason.empty() ? string("") : ": " + reason);
+  }
   if (sampler.step_size() <= gradient::kMinStepSize || sampler.step_size() >= gradient::kMaxStepSize)
     LOG_FATAL() << "The MCMC of type " << type_ << " could not find a starting step size (" << sampler.step_size()
                 << "). The objective function may be flat, or undefined around the start point";
@@ -299,6 +463,12 @@ void GradientMCMC::Execute(shared_ptr<ThreadPool> thread_pool) {
   }
 
   final_step_size_ = sampler.step_size();
+  if (model_target && !model_target->invalid_counts().empty()) {
+    std::ostringstream counts;
+    for (auto& [reason, count] : model_target->invalid_counts()) counts << "\n  " << count << ": " << reason;
+    LOG_INFO() << "MCMC " << type_ << " trial points that could not be evaluated (each ends its trajectory, as a divergence), by reason, out of "
+               << model_target->evaluations() << " evaluations:" << counts.str();
+  }
   LOG_INFO() << "MCMC execution complete";
 }
 

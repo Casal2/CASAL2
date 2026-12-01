@@ -44,6 +44,8 @@ public:
   std::ostringstream& stream() { return stream_; }
   const std::string&  message() const { return message_; }
   Severity            severity() const { return log_severity_; }
+  const string&       file_name() const { return file_name_; }
+  unsigned            line_number() const { return line_number_; }
 
 private:
   bool               flush_ = false;

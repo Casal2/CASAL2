@@ -11,6 +11,7 @@
 
 // Headers
 #include "Bernoulli.h"
+#include "../../Model/Model.h"
 
 #include "../../Utilities/Math.h"
 #include "../../Utilities/RandomNumberGenerator.h"
@@ -42,7 +43,9 @@ void Bernoulli::GetScores(map<unsigned, vector<observations::Comparison> >& comp
   for (auto year_iterator = comparisons.begin(); year_iterator != comparisons.end(); ++year_iterator) {
     for (observations::Comparison& comparison : year_iterator->second) {
       if (comparison.expected_ < 0.0 || comparison.expected_ > 1.0) {
-        LOG_FATAL() << "Expected value in Bernoulli was invalid. We got " << comparison.expected_ << "but expected 0 < expected < 1";
+        if (!model()->FlagInvalidEvaluation("an expected value of the Bernoulli likelihood " + label_ + " was outside 0 to 1"))
+          LOG_FATAL() << "Expected value in Bernoulli was invalid. We got " << comparison.expected_ << "but expected 0 < expected < 1";
+        comparison.expected_ = 0.5;  // the evaluation is invalid; a safe value lets the iteration complete
       }
       Double error_value = AdjustErrorValue(comparison.process_error_, comparison.error_value_);
       if (math::IsOne(comparison.observed_)) {

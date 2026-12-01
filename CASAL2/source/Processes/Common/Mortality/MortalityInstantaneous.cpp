@@ -12,6 +12,7 @@
 
 // headers
 #include "MortalityInstantaneous.h"
+#include "../../../Model/Model.h"
 
 #include "AgeLengths/AgeLength.h"
 #include "GrowthIncrements/GrowthIncrement.h"
@@ -455,7 +456,9 @@ void MortalityInstantaneous::DoExecute() {
       category.category_->data_[i] *= category.exp_values_half_m_[i] * category.exp_values_half_m_[i] * (1.0 - category.exploitation_[i]);
       LOG_FINEST() << "category " << category.category_label_ << ": updated numbers = " << category.category_->data_[i] << " index " << i;
 
-      if (category.category_->data_[i] < 0.0) {
+      if (category.category_->data_[i] < 0.0 && model()->FlagInvalidEvaluation("fishing caused a negative partition in process " + label_)) {
+        category.category_->data_[i] = 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+      } else if (category.category_->data_[i] < 0.0) {
         LOG_CODE_ERROR() << " Fishing caused a negative partition : category.category_->data_[i] = " << category.category_->data_[i] << " i = " << i + 1 << "; category "
                          << category.category_label_ << " exploitation = " << category.exploitation_[i] << " selectivity = " << category.selectivity_values_[i]
                          << " M = " << *category.m_ << " time step = " << time_step_index << " used in time step = " << category.used_in_current_timestep_

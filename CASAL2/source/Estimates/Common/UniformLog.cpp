@@ -12,6 +12,7 @@
 
 // Headers
 #include "UniformLog.h"
+#include "../../Model/Model.h"
 
 // Namespaces
 namespace niwa {
@@ -28,8 +29,11 @@ UniformLog::UniformLog(shared_ptr<Model> model) : Estimate(model) {}
  * @return Score as log(param)
  */
 Double UniformLog::GetScore() {
-  if(value() <= 0.0)
-    LOG_FATAL() << "value for " << label_ << " was less than zero. The uniform log is only suitable for strictly positive parameters.";
+  if (value() <= 0.0) {
+    if (!model()->FlagInvalidEvaluation("the estimate " + label_ + " with a uniform_log prior was not positive"))
+      LOG_FATAL() << "value for " << label_ << " was less than zero. The uniform log is only suitable for strictly positive parameters.";
+    return 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+  }
   Double score_ = log(value());
   return score_;
 }

@@ -99,6 +99,9 @@ void Logging::Flush(niwa::logger::Record& record) {
 void Logging::Flush(niwa::logger::Record& record) {
   std::scoped_lock l(lock_);
 
+  if (record.severity() == logger::Severity::kWarning && suppress_repeated_warnings_ && !warning_filter_.Accept(record.file_name(), record.line_number()))
+    return;
+
   record.BuildMessage();
 
   if (record.severity() == logger::Severity::kInfo)
@@ -126,6 +129,19 @@ void Logging::Flush(niwa::logger::Record& record) {
   }
 }
 #endif
+
+/**
+ * Turn the suppression of repeated warnings on or off. The count of
+ * suppressed warnings accumulates until it is reported by FlushWarnings
+ */
+void Logging::set_suppress_repeated_warnings(bool value) {
+  std::scoped_lock l(lock_);
+  if (value && !suppress_repeated_warnings_)
+    warning_filter_.Clear();
+  if (!value && suppress_repeated_warnings_)
+    suppressed_warnings_ += warning_filter_.suppressed();
+  suppress_repeated_warnings_ = value;
+}
 
 /**
  * This method summarises the errors and flushes the standard output
@@ -193,6 +209,10 @@ void Logging::FlushImportant() {
  */
 void Logging::FlushWarnings() {
   std::scoped_lock l(lock_);
+  if (suppressed_warnings_ > 0) {
+    warnings_.push_back("A further " + std::to_string(suppressed_warnings_) + " repeated warnings were not reported");
+    suppressed_warnings_ = 0;
+  }
   if (warnings_.size() == 0) {
     return;
   }

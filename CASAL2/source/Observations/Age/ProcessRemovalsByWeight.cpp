@@ -306,8 +306,14 @@ void ProcessRemovalsByWeight::Execute() {
                      << " mean weight = " << (*category_iter)->age_length_->mean_weight_by_length(length_bins_[j], (*category_iter)->min_age_, year, time_step)
                      << " multiplier = " << unit_multiplier_;
 
-        std_dev      = length_weight_cv_adj_[j] * mean_weight;
-        auto tmp_vec = utilities::math::distribution2(weight_bins_plus_, weight_plus_, length_weight_distribution_, mean_weight, std_dev);
+        std_dev = length_weight_cv_adj_[j] * mean_weight;
+        Double distribution_mean = mean_weight;
+        Double distribution_sd   = std_dev;
+        if (!(distribution_mean > 0.0 && distribution_sd > 0.0) && model()->FlagInvalidEvaluation("a mean weight at length was not positive in observation " + label_)) {
+          distribution_mean = 1.0;  // the evaluation is invalid; a safe value lets the iteration complete
+          distribution_sd   = 1.0;
+        }
+        auto tmp_vec = utilities::math::distribution2(weight_bins_plus_, weight_plus_, length_weight_distribution_, distribution_mean, distribution_sd);
 
         // update the length-weight matrix only if necessary
         if (utilities::math::Sum(tmp_vec) > 0
@@ -342,8 +348,14 @@ void ProcessRemovalsByWeight::Execute() {
         mean_length = (*category_iter)->age_length_->mean_length(time_step, age);
         LOG_FINEST() << "Mean length at age " << age << ": " << mean_length;
 
-        std_dev      = (*category_iter)->age_length_->cv(year, time_step, age) * mean_length;
-        auto tmp_vec = utilities::math::distribution2(length_bins_plus_, length_plus_, (*category_iter)->age_length_->distribution(), mean_length, std_dev);
+        std_dev = (*category_iter)->age_length_->cv(year, time_step, age) * mean_length;
+        Double distribution_mean = mean_length;
+        Double distribution_sd   = std_dev;
+        if (!(distribution_mean > 0.0 && distribution_sd > 0.0) && model()->FlagInvalidEvaluation("a mean length at age was not positive in observation " + label_)) {
+          distribution_mean = 1.0;  // the evaluation is invalid; a safe value lets the iteration complete
+          distribution_sd   = 1.0;
+        }
+        auto tmp_vec = utilities::math::distribution2(length_bins_plus_, length_plus_, (*category_iter)->age_length_->distribution(), distribution_mean, distribution_sd);
 
         // update the age-length (and the age-weight) matrix only if necessary
         if (no_length_weight_change && utilities::math::Sum(tmp_vec) > 0

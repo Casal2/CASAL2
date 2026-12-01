@@ -20,9 +20,14 @@
  * y and hold their start value.
  *
  * A subclass supplies the algorithm through CreateTransition(). The target
- * density comes from CreateTargetDensity(). The model target (ADOL-C) is added
- * in Phase 4 of the NUTS plan; until then the production build has none, and
- * the unit tests supply an analytic target through a test hook.
+ * density comes from CreateTargetDensity(): the model (ModelTargetDensity),
+ * differentiated by ADOL-C in the adolc library, and by finite differences in
+ * the unit tests. The unit tests can also supply an analytic target through a
+ * test hook.
+ *
+ * While sampling, the model tolerates invalid evaluations (they are rejected
+ * trial points, see Model::FlagInvalidEvaluation), makes no random draws, and
+ * repeated warnings are suppressed.
  *
  * Compiled in the adolc library (where the factory creates it) and the test
  * library only.
@@ -62,6 +67,14 @@ public:
   unsigned                sampling_divergences() const { return divergences_ - warmup_divergences_; }
   unsigned                max_tree_depth_hits() const { return max_tree_depth_hits_; }
   double                  final_step_size() const { return final_step_size_; }
+  unsigned                gradient_check_flags() const { return gradient_check_flags_; }
+
+  /**
+   * @brief The model as the target density (ModelTargetDensity), with the gradient engine of
+   * this build. Valid once the chain's start point is set (in Execute)
+   * @return nullptr if this build has no gradient engine
+   */
+  std::unique_ptr<gradient::TargetDensity> CreateModelTargetDensity();
 
 #ifdef TESTMODE
   using TargetFactory = std::function<std::unique_ptr<gradient::TargetDensity>(GradientMCMC&)>;
@@ -89,6 +102,13 @@ protected:
   virtual std::unique_ptr<gradient::TargetDensity> CreateTargetDensity();
 
   /**
+   * @brief Start-of-chain checks (check_gradient). Fatal if the density at y0 is invalid,
+   * or differs after an excursion. Warns for each estimate whose gradient disagrees
+   * with a central difference
+   */
+  void CheckTarget(gradient::TargetDensity& target, const gradient::Vector& y0);
+
+  /**
    * @brief Unbounded y for the natural values of the free estimates, or a fatal
    * error if a free estimate is at (or outside) a bound
    */
@@ -113,6 +133,7 @@ protected:
   vector<double>   upper_bounds_;  // all estimates
   vector<double>   start_values_;  // all estimates, natural space
 
+  unsigned gradient_check_flags_ = 0;
   unsigned divergences_         = 0;
   unsigned warmup_divergences_  = 0;
   unsigned max_tree_depth_hits_ = 0;

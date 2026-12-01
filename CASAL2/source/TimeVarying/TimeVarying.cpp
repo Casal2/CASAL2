@@ -26,13 +26,6 @@ TimeVarying::TimeVarying(shared_ptr<Model> model) : model_(model) {
   parameters_.Bind<string>(PARAM_TYPE, &type_, "The type of the time-varying object");
   parameters_.Bind<string>(PARAM_PARAMETER, &parameter_, "The name of the parameter to vary in each year")->set_is_optional(true);
   parameters_.Bind<unsigned>(PARAM_YEARS, &years_, "The years in which to vary the paramter");
-
-  // Define if we recommended that this be allowed to be estimable
-  if (type_ == PARAM_RANDOMDRAW || type_ == PARAM_RANDOMWALK) {
-    IsEstimableType_ = false;
-  } else {
-    IsEstimableType_ = true;
-  }
 }
 
 /**
@@ -44,6 +37,11 @@ void TimeVarying::Validate() {
   parameters_.ValidateVector(PARAM_YEARS)->IsModelYear();
 
   parameter_ = parameters_.Get(PARAM_PARAMETER)->has_been_defined() ? parameter_ : label_;
+
+  // Define if we recommended that this be allowed to be estimable. type_ is only known once the parameters are populated
+  string type      = utilities::ToLowercase(type_);
+  IsEstimableType_ = !(type == PARAM_RANDOMDRAW || type == PARAM_RANDOMWALK);
+
   DoValidate();
 }
 

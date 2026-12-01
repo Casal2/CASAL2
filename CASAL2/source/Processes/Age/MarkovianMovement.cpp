@@ -11,6 +11,7 @@
 
 // Headers
 #include "MarkovianMovement.h"
+#include "../../Model/Model.h"
 
 #include <boost/algorithm/string/join.hpp>
 #include <boost/algorithm/string/replace.hpp>
@@ -162,7 +163,9 @@ void MarkovianMovement::DoExecute() {
       (*to_iter)->data_[offset] += abundance_to_move_categories_[i][offset];
       LOG_FINEST() << "age-ndx - " << offset << " Moving " << abundance_to_move_categories_[i][offset] << " number of individuals, from number " << (*from_iter)->data_[offset]
                    << " to  = " << (*to_iter)->data_[offset];
-      if ((*from_iter)->data_[offset] < 0.0)
+      if ((*from_iter)->data_[offset] < 0.0 && model()->FlagInvalidEvaluation("the movement rates caused a negative partition in process " + label_))
+        (*from_iter)->data_[offset] = 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+      else if ((*from_iter)->data_[offset] < 0.0)
         LOG_FATAL() << "MarkovianMovement rate caused a negative partition if ((*from_iter)->data_[offset] < 0.0) ";
     }
   }

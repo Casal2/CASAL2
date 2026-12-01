@@ -36,6 +36,9 @@ public:
   void DoValidate() override final;
   void DoBuild() override final;
 
+  // accessors
+  const string& distribution() const { return distribution_; }
+
 protected:
   vector<string>     age_weight_labels_;
   vector<AgeWeight*> age_weights_;

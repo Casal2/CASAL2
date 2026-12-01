@@ -12,6 +12,7 @@
 
 // Headers
 #include "TransitionCategory.h"
+#include "../../Model/Model.h"
 
 #include "Categories/Categories.h"
 #include "Selectivities/Manager.h"
@@ -152,7 +153,9 @@ void TransitionCategory::DoExecute() {
       (*to_iter)->data_[offset] += abundance_to_move_categories_[i][offset];
       LOG_FINEST() << "age/length-ndx: " << offset << " Moving " << abundance_to_move_categories_[i][offset] << " out of " << (*from_iter)->data_[offset] << " to "
                    << (*to_iter)->data_[offset];
-      if ((*from_iter)->data_[offset] < 0.0)
+      if ((*from_iter)->data_[offset] < 0.0 && model()->FlagInvalidEvaluation("the movement rates caused a negative partition in process " + label_))
+        (*from_iter)->data_[offset] = 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+      else if ((*from_iter)->data_[offset] < 0.0)
         LOG_FATAL() << "TransitionCategory rate caused a negative partition if ((*from_iter)->data_[offset] < 0.0) ";
     }
   }

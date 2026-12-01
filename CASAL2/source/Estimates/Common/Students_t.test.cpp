@@ -7,7 +7,7 @@
  * Copyright Casal2 Project 2024 - https://github.com/Casal2/
  *
  */
-#ifdef TESTMODE
+#if defined(TESTMODE) && !defined(USE_AUTODIFF)
 
 // Headers
 #include <iostream>

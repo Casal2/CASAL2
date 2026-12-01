@@ -121,6 +121,19 @@ public:
   unsigned                      get_simulation_iterator() { return simulation_iterator_; };
   void                          set_global_configuration(GlobalConfiguration* value) { global_configuration_ = value; }
 
+  // Gradient-based MCMC (e.g. NUTS) support. See MCMCs/Gradient/GradientMCMC.h
+  void          set_tolerate_invalid_evaluations(bool value) { tolerate_invalid_evaluations_ = value; }
+  bool          tolerate_invalid_evaluations() const { return tolerate_invalid_evaluations_; }
+  bool          FlagInvalidEvaluation(const string& reason);
+  bool          evaluation_invalid() const { return evaluation_invalid_; }
+  const string& invalid_evaluation_reason() const { return invalid_evaluation_reason_; }
+  void          clear_invalid_evaluation() {
+    evaluation_invalid_ = false;
+    invalid_evaluation_reason_.clear();
+  }
+  void set_gradient_sampling(bool value) { gradient_sampling_ = value; }
+  bool gradient_sampling() const { return gradient_sampling_; }
+
   // manager accessors
   virtual shared_ptr<Managers> managers();
   virtual Objects&             objects();
@@ -184,6 +197,10 @@ protected:
   Partition*           partition_              = nullptr;
   ObjectiveFunction*   objective_function_     = nullptr;
   EquationParser*      equation_parser_        = nullptr;
+  bool                 tolerate_invalid_evaluations_ = false;
+  bool                 evaluation_invalid_           = false;
+  string               invalid_evaluation_reason_    = "";
+  bool                 gradient_sampling_            = false;
   bool                 projection_final_phase_ = false;  // this parameter is for the projection classes. most of the methods are in the reset but they don't need to be applied
   // if the model is in the first iteration and storeing values.
   map<State::Type, vector<Executor*>> executors_;

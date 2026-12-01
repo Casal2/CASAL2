@@ -11,6 +11,7 @@
 
 // headers
 #include "MortalityInstantaneousRetained.h"
+#include "../../../Model/Model.h"
 
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/trim_all.hpp>
@@ -537,7 +538,9 @@ void MortalityInstantaneousRetained::DoExecute() {
       category.category_->data_[i] *= category.exp_values_half_m_[i] * category.exp_values_half_m_[i] * (1 - category.exploitation_[i]);
       LOG_FINEST() << "category " << category.category_label_ << ": updated numbers at age = " << category.category_->data_[i] << " age " << i + model()->min_age();
 
-      if (category.category_->data_[i] < 0.0) {
+      if (category.category_->data_[i] < 0.0 && model()->FlagInvalidEvaluation("fishing caused a negative partition in process " + label_)) {
+        category.category_->data_[i] = 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+      } else if (category.category_->data_[i] < 0.0) {
         LOG_CODE_ERROR() << " Fishing caused a negative partition : if (categories->data_[i] < 0.0), category.category_->data_[i] = " << category.category_->data_[i]
                          << " i = " << i + 1 << "; category " << category.category_label_ << ": numbers at age = " << category.category_->data_[i] << " age "
                          << i + model()->min_age() << " exploitation = " << category.exploitation_[i] << " relative_m_by_age = " << category.selectivity_values_[i]

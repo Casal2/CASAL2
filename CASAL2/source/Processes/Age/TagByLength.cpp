@@ -11,6 +11,7 @@
 
 // headers
 #include "TagByLength.h"
+#include "../../Model/Model.h"
 
 #include <boost/algorithm/string/join.hpp>
 #include <boost/algorithm/string/replace.hpp>
@@ -380,7 +381,7 @@ void TagByLength::DoExecute() {
       // No fish of any age reach this length bin. Dividing by sum_age would give NaN, and because the
       // result is accumulated with += the NaN would then poison every age, even for a zero proportion.
       if (math::IsZero(sum_age)) {
-        if (proportion_by_length_[year_ndx][length_ndx] > 0.0)
+        if (proportion_by_length_[year_ndx][length_ndx] > 0.0 && !model()->FlagInvalidEvaluation("no fish reach a tagged length bin in process " + label_))
           LOG_FATAL() << location() << ": in year " << current_year << " the length bin starting at " << length_bins[length_ndx] << " has a tag release proportion of "
                       << AS_DOUBLE(proportion_by_length_[year_ndx][length_ndx]) << ", but no fish of any age can reach that length bin under the age-length relationship."
                       << " Set the proportion for that length bin to zero, or change the length bins or the age-length relationship so that the bin can be reached.";
@@ -462,7 +463,9 @@ void TagByLength::DoExecute() {
 
         tagged_fish_after_init_mort_[year_ndx][category_ndx][j] += amount;
 
-        if ((*from_iter)->data_[j] < 0.0)
+        if ((*from_iter)->data_[j] < 0.0 && model()->FlagInvalidEvaluation("tagging caused a negative partition in process " + label_))
+          (*from_iter)->data_[j] = 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+        else if ((*from_iter)->data_[j] < 0.0)
           LOG_CODE_ERROR() << "The process tag_by_length (with label " << label_ << ") caused a negative partition " << (*from_iter)->name_ << " "
                            << " age = " << j + (*from_iter)->min_age_ << " numbers at age = " << (*from_iter)->data_[j] << " tagged fish = " << amount;
 
@@ -500,7 +503,7 @@ void TagByLength::DoExecute() {
       // and because the result is accumulated with += the NaN would then poison every age of every
       // category - even for a zero proportion, since 0 * NaN is NaN. See Github issue #442.
       if (math::IsZero(temp_sum_age)) {
-        if (proportion_by_length_[year_ndx][length_ndx] > 0.0)
+        if (proportion_by_length_[year_ndx][length_ndx] > 0.0 && !model()->FlagInvalidEvaluation("no fish reach a tagged length bin in process " + label_))
           LOG_FATAL() << location() << ": in year " << current_year << " the length bin starting at " << length_bins[length_ndx] << " has a tag release proportion of "
                       << AS_DOUBLE(proportion_by_length_[year_ndx][length_ndx]) << ", but no fish of any age can reach that length bin under the age-length relationship."
                       << " Set the proportion for that length bin to zero, or change the length bins or the age-length relationship so that the bin can be reached.";
@@ -575,7 +578,9 @@ void TagByLength::DoExecute() {
         (*from_iter)->data_[age_ndx] -= amount;
         (*to_iter)->data_[age_ndx] += amount;
 
-        if ((*from_iter)->data_[age_ndx] < 0.0)
+        if ((*from_iter)->data_[age_ndx] < 0.0 && model()->FlagInvalidEvaluation("tagging caused a negative partition in process " + label_))
+          (*from_iter)->data_[age_ndx] = 0.0;  // the evaluation is invalid; a safe value lets the iteration complete
+        else if ((*from_iter)->data_[age_ndx] < 0.0)
           LOG_CODE_ERROR() << "The process tag_by_length (with label " << label_ << ") caused a negative partition " << (*from_iter)->name_ << " "
                            << " age = " << age_ndx + (*from_iter)->min_age_ << " numbers at age = " << (*from_iter)->data_[age_ndx] << " tagged fish = " << amount;
       }
